@@ -1,14 +1,14 @@
 {
-  "version": "0.44",
+  "version": "0.45",
   "date": "2026-12-02",
   "files": [
     {
       "name": "xepgio-helper.js",
-      "sha256": "ca2a015a65d14caefc8872fe8778ad6f032926f5d0cbfaf8fce43eaadcffccbe"
+      "sha256": "7c5b8ad43e5a8026a47a63a69db1a4bdd9d116f4454beb2f5b8d98f4ea2c67d1"
     },
     {
       "name": "Huong-dan.html",
-      "sha256": "df23096ef0f019986d0d0be8f16a58e57cd182da9c8941aa7d27665d2931a388"
+      "sha256": "f7ef7fd675e2ac28745f8c2d5ea9b7eeca29ccad1bf84e702d0fcfaa17e1b1d7"
     }
   ],
   "exe": {
