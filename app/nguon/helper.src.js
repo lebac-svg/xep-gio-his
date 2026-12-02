@@ -6,7 +6,7 @@ if (window.top !== window) return;                           // chỉ gắn ở 
 if (window.__xepgio) return;                                 // đã gắn rồi thì thôi
 const cfg0 = window.__xepgioCfg || {};
 if (cfg0.host && location.hostname !== cfg0.host) return;    // chỉ chạy trên đúng địa chỉ HIS đã khai
-window.__xepgio = { version: '0.42' };
+window.__xepgio = { version: '0.44' };
 
 /*@ENGINE*/
 /*@CORE*/
@@ -247,7 +247,7 @@ const H = {
       const det = await query(gridBase(), 'NT.024.3.VS2', { MAUBENHPHAMID: mbp, TRANGTHAI_CBOPHIEU: '' }, 100), x = det.find(o => String(o.DICHVUKHAMBENHID) === dv);
       if (!x || timeOf(x.NGAYPHAUTHUATTHUTHUAT) !== r.s || timeOf(x.KETTHUCPTTT) !== r.e) return { ok: false, warned, err: 'HIS báo lưu thành công nhưng đọc lại giờ không khớp' };
     } catch (e) { return { ok: false, warned, err: 'đã bấm lưu nhưng không đọc lại được từ HIS để kiểm tra' }; }
-    Object.assign(t, { tt: 3, vet: false, s: r.s, e: r.e, perf: r.perf, may: r.may || null });
+    Object.assign(t, { tt: 3, vet: false, sao: false, s: r.s, e: r.e, perf: r.perf, may: r.may || null });
     return { ok: true, warned };
   },
 
@@ -373,10 +373,16 @@ async function queryN(base, sql, vals, rows) {
 // Chỉ phiếu nơi khác đã ghi hoàn thành (xanh) và có đủ giờ bắt đầu, kết thúc trong ngày chạy mới thành dòng chặn { bn, s, e, ten, khoa };
 // phiếu chưa hoàn thành được đếm vào tt.wait. Sắc thuốc không tính, vì người bệnh không phải có mặt.
 // ext là danh sách đủ các ca đó (cả đã hoàn thành lẫn chưa) để Bảng giờ hiện đủ thủ thuật của người bệnh. App chỉ đọc, không xếp, không điền, không gỡ ca của nơi khác.
-const LNMBP_CDHA = 2, LNMBP_PTTT = 5;
+// Phiếu xanh do sao phiếu: phiếu của chính màn này đang ở trạng thái hoàn thành nhưng HIS không ghi ngày hoàn thành (NGAYMAUBENHPHAM_HOANTHANH trống).
+// Khi sao phiếu, HIS chép cả trạng thái xanh, giờ và người làm sang ngày mới nhưng không chép ngày hoàn thành; phiếu làm thật thì luôn có ngày này.
+// Mã các phiếu đó trả về trong sao; fetchDay dùng nó để coi các ca này là chưa làm (xem ở đó).
+// Cũng trong lượt đọc đó, app đọc phiếu truyền dịch của người bệnh (thẻ Truyền dịch của bệnh án nội trú: NT.024.DSPHIEU loại 13).
+// Phiếu có giờ bắt đầu trong ngày chạy và có giờ kết thúc thành dòng chặn { bn, s, e, ten, td: true }: người bệnh đang truyền thì không làm thủ thuật.
+// Phiếu kết thúc sang ngày sau thì chặn tới hết ngày; phiếu chưa có giờ kết thúc được đếm vào td.wait và chưa chặn.
+const LNMBP_CDHA = 2, LNMBP_PTTT = 5, LNMBP_TRUYEN = 13;
 async function fetchCdha(base, date, pats, own) {
   const d = vn(date), next = vn(addDays(date, 1)), list = [], todo = Array.from(pats.values()).filter(p => p.kb);
-  const tt = { n: 0, bn: 0, wait: 0, err: 0 }, ttBn = new Set(), ext = [];
+  const tt = { n: 0, bn: 0, wait: 0, err: 0 }, ttBn = new Set(), ext = [], td = { n: 0, bn: 0, wait: 0, err: 0 }, tdBn = new Set(), sao = [];
   let wait = 0, err = 0, i = 0;
   const day = v => String(v || '').slice(0, 10);
   const worker = async () => {
@@ -397,9 +403,19 @@ async function fetchCdha(base, date, pats, own) {
           });
         }
       } catch (e) { err++; }
+      try {
+        (await queryN(base, 'NT.024.DSPHIEU', [p.kb, p.bn, LNMBP_TRUYEN, ''], 200)).forEach(x => {
+          if (day(x.TG_BATDAU) !== d) return;   // phiếu truyền của ngày khác
+          const s = timeOf(x.TG_BATDAU), e = !x.TG_KETTHUC ? null : day(x.TG_KETTHUC) === d ? timeOf(x.TG_KETTHUC) : 1440;
+          if (s == null || e == null) { td.wait++; return; }   // chưa có giờ kết thúc: chưa biết chặn tới lúc nào
+          list.push({ bn: p.bn, s, e: e <= s ? s + 1 : e, ten: ttkbOf(x.DICHTRUYEN_HAMLUONG), td: true }); td.n++; tdBn.add(p.bn);
+        });
+      } catch (e) { td.err++; }
       if (!own || !own.size) continue;
       try {
-        const phieu = (await queryN(base, 'NT.024.DSPHIEUCLS', [p.kb, p.bn, LNMBP_PTTT, p.hs || ''], 1000)).filter(x => !own.has(String(x.MAUBENHPHAMID)) && (day(x.NGAYMAUBENHPHAM) === d || day(x.NGAYMAUBENHPHAM_HOANTHANH) === d));
+        const all = await queryN(base, 'NT.024.DSPHIEUCLS', [p.kb, p.bn, LNMBP_PTTT, p.hs || ''], 1000);
+        all.forEach(x => { if (own.has(String(x.MAUBENHPHAMID)) && String(x.TRANGTHAIMAUBENHPHAM) === '3' && !x.NGAYMAUBENHPHAM_HOANTHANH) sao.push(String(x.MAUBENHPHAMID)); });
+        const phieu = all.filter(x => !own.has(String(x.MAUBENHPHAMID)) && (day(x.NGAYMAUBENHPHAM) === d || day(x.NGAYMAUBENHPHAM_HOANTHANH) === d));
         for (const ph of phieu) {
           const khoa = ttkbOf(ph.KHOACHIDINH) || ttkbOf(ph.PHONGCHIDINH) || '', xanh = String(ph.TRANGTHAIMAUBENHPHAM) === '3';
           const dv = await query(base, 'NT.024.3.VS2', { MAUBENHPHAMID: String(ph.MAUBENHPHAMID), TRANGTHAI_CBOPHIEU: '' }, 100);
@@ -417,14 +433,15 @@ async function fetchCdha(base, date, pats, own) {
     }
   };
   await Promise.all([1, 2, 3, 4, 5].map(worker));
-  tt.bn = ttBn.size;
-  return { list, wait, err, tt: own && own.size ? tt : null, ext };
+  tt.bn = ttBn.size; td.bn = tdBn.size;
+  return { list, wait, err, tt: own && own.size ? tt : null, ext, td, sao };
 }
-const cdhaNote = c => { if (!c) return ''; const cd = c.list.filter(x => x.khoa == null), t = c.tt, op = cd.filter(x => x.open).length;
+const cdhaNote = c => { if (!c) return ''; const cd = c.list.filter(x => x.khoa == null && !x.td), t = c.tt, op = cd.filter(x => x.open).length, u = c.td;
   // Viết ngắn: "chặn giờ" là app tự chặn người bệnh trong giờ đó; "chờ kết quả" là đã làm nhưng HIS chưa có giờ trả; "chưa làm" là chưa có giờ để chặn
   return 'CĐHA: ' + ([cd.length ? 'chặn giờ ' + cd.length + ' dịch vụ của ' + new Set(cd.map(x => x.bn)).size + ' người bệnh' : '', op ? op + ' dịch vụ chờ kết quả' : '', c.wait ? c.wait + ' dịch vụ chưa làm' : '',
     c.err ? 'không đọc được phiếu của ' + c.err + ' người bệnh' : ''].filter(Boolean).join(', ') || 'chưa có dịch vụ nào có giờ làm') + '.' +
-    (!t || !(t.n + t.wait + t.err) ? '' : ' Khoa khác: ' + [t.n ? 'chặn giờ ' + t.n + ' ca đã hoàn thành của ' + t.bn + ' người bệnh' : '', t.wait ? t.wait + ' ca chưa hoàn thành' : '', t.err ? 'không đọc được phiếu của ' + t.err + ' người bệnh' : ''].filter(Boolean).join(', ') + '.'); };
+    (!t || !(t.n + t.wait + t.err) ? '' : ' Khoa khác: ' + [t.n ? 'chặn giờ ' + t.n + ' ca đã hoàn thành của ' + t.bn + ' người bệnh' : '', t.wait ? t.wait + ' ca chưa hoàn thành' : '', t.err ? 'không đọc được phiếu của ' + t.err + ' người bệnh' : ''].filter(Boolean).join(', ') + '.') +
+    (!u || !(u.n + u.wait + u.err) ? '' : ' Truyền dịch: ' + [u.n ? 'chặn giờ ' + u.n + ' phiếu của ' + u.bn + ' người bệnh' : '', u.wait ? u.wait + ' phiếu chưa có giờ kết thúc' : '', u.err ? 'không đọc được phiếu của ' + u.err + ' người bệnh' : ''].filter(Boolean).join(', ') + '.'); };
 const setMsg = s => { $('#xgMsg').textContent = s; };
 
 // Danh sách tài khoản nhân viên, lấy bằng đúng truy vấn mà ô "Người thực hiện" của form Cập nhật PTTT dùng (bệnh viện này cấu hình là PTTT.LOAD_USERID).
@@ -459,6 +476,7 @@ async function loadDay() {
     learned.forEach(m => core.log(m));
     const vaoN = Array.from(pats.values()).filter(p => p.vao != null).length, raN = Array.from(pats.values()).filter(p => p.ra).length;
     core.log('Tải ngày ' + d + ': ' + tickets.length + ' thủ thuật của ' + pats.size + ' người bệnh' + (vaoN ? ', ' + vaoN + ' người mới vào' : '') + (raN ? ', ' + raN + ' người đã ra viện (giữ nguyên ca xanh của họ)' : '') + '.');
+    if (got.saoN) core.log(got.saoN + ' phiếu xanh do sao phiếu chưa gỡ: app coi như phiếu vàng, sẽ xếp giờ mới và ghi đè.');
     core.log(got.cdha ? cdhaNote(got.cdha) : 'Chưa đọc được phiếu CĐHA và thủ thuật khoa khác: app chưa tự chặn các giờ đó.');
     const none = tickets.filter(t => !core.groupOf(t.ten));
     if (none.length) core.log(none.length + ' ca chưa có quy tắc thời gian: ' + Array.from(new Set(none.map(t => t.ten))).join('; ') + '.');
@@ -519,7 +537,14 @@ async function fetchDay(date) {
     if (err) throw new Error('Có ' + err + ' phiếu không tải được chi tiết. Bấm Tải danh sách lần nữa.');
     let cdha = null;
     try { setMsg('Đang đọc phiếu chẩn đoán hình ảnh...'); cdha = await fetchCdha(base, date, pats, own); } catch (e) { cdha = null; }   // không đọc được thì vẫn chạy, chỉ là không tự chặn giờ CĐHA và giờ thủ thuật khoa khác
-    return { tickets, pats, list, cdha, own };
+    // Phiếu xanh do sao phiếu mà chưa gỡ (xem fetchCdha): coi như phiếu vàng còn giờ cũ, đúng trạng thái sau khi bấm Gỡ xanh, để app xếp giờ mới và ghi đè chứ không dùng lại giờ, người làm của phiếu gốc.
+    // Ca app đã điền trong ngày trên máy này thì không tính, phòng khi HIS không ghi ngày hoàn thành lúc ghi đè lên phiếu đang xanh.
+    let saoN = 0;
+    if (cdha && cdha.sao && cdha.sao.length) {
+      const sao = new Set(cdha.sao), mine = new Set(((store().days || {})[date] || {}).filled || []);
+      tickets.forEach(t => { if (t.tt === 3 && sao.has(String(t.ref.MAUBENHPHAMID)) && !mine.has(t.id)) { t.tt = 2; t.vet = true; t.sao = true; saoN++; } });
+    }
+    return { tickets, pats, list, cdha, own, saoN };
   }
 }
 

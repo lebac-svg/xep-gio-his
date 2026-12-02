@@ -327,7 +327,7 @@ summary { cursor: pointer; color: var(--accent); font-weight: 500; }
               <div class="scroll tall"><table id="ccWeek" class="sticky1"></table></div></div></details>
           </div>
           <div class="sec" data-pop="bk">
-            <p class="muted">Dòng "tự động" là bác sĩ khám người bệnh mới vào trong ngày. Dòng "hằng tuần" lấy từ bảng chặn giờ cố định. Dòng "Người bệnh đi CĐHA" lấy từ HIS: chặn từ giờ thực hiện đến giờ trả kết quả của phiếu chẩn đoán hình ảnh; phiếu chưa thực hiện thì chưa có giờ. Dòng "Thủ thuật ở khoa khác" cũng lấy từ HIS: thủ thuật của cùng người bệnh mà khoa, phòng khác đã ghi hoàn thành, chặn đúng giờ đã ghi ở đó; ca họ chưa hoàn thành thì chưa có giờ. Thêm chặn tay khi người bệnh ra viện, hoặc người làm bận việc khác.</p>
+            <p class="muted">Dòng "tự động" là bác sĩ khám người bệnh mới vào trong ngày. Dòng "hằng tuần" lấy từ bảng chặn giờ cố định. Dòng "Người bệnh đi CĐHA" lấy từ HIS: chặn từ giờ thực hiện đến giờ trả kết quả của phiếu chẩn đoán hình ảnh; phiếu chưa thực hiện thì chưa có giờ. Dòng "Thủ thuật ở khoa khác" cũng lấy từ HIS: thủ thuật của cùng người bệnh mà khoa, phòng khác đã ghi hoàn thành, chặn đúng giờ đã ghi ở đó; ca họ chưa hoàn thành thì chưa có giờ. Dòng "Người bệnh truyền dịch" lấy từ phiếu truyền dịch trên HIS: chặn từ giờ bắt đầu đến giờ kết thúc ghi trên phiếu; phiếu chưa có giờ kết thúc thì chưa chặn. Thêm chặn tay khi người bệnh ra viện, hoặc người làm bận việc khác.</p>
             <div class="row"><button type="button" class="small" data-open="wk">Sửa bảng chặn giờ cố định theo tuần</button></div>
             <div class="scroll tall"><table id="blocks"></table></div>
             <div class="row">
@@ -732,14 +732,15 @@ function XepGioCore(H, $) {
   // Giờ người bệnh đi chẩn đoán hình ảnh, lấy từ HIS (H.cdha): chặn người bệnh từ giờ thực hiện đến giờ trả kết quả.
   // Các dịch vụ cùng người, cùng giờ gộp thành một dòng; D.cdOff ghi những dòng người dùng bỏ chặn cho ngày chạy.
   // Dòng có khoa (c.khoa) là thủ thuật của cùng người bệnh do khoa, phòng khác đã hoàn thành trên HIS: chặn người bệnh đúng giờ đã ghi ở đó.
+  // Dòng c.td là phiếu truyền dịch của người bệnh trên HIS: chặn từ giờ bắt đầu đến giờ kết thúc ghi trên phiếu.
   // Dòng c.open là dịch vụ đã làm nhưng HIS chưa có giờ trả kết quả: chặn tới hết ngày cho tới khi đọc được giờ trả; ca kẹt vì dòng này được ghi chú "Chờ CĐHA".
   const cdList = () => {
     const m = new Map();
-    (H.cdha || []).forEach(c => { if (c.s == null || c.e == null || c.e <= c.s) return; const k = (c.khoa != null ? 'tt|' : '') + c.bn + '|' + c.s + '|' + c.e, o = m.get(k); if (o) { if (c.ten && o.ten.indexOf(c.ten) < 0) o.ten.push(c.ten); if (c.open) o.open = true; } else m.set(k, { key: k, bn: c.bn, s: c.s, e: c.e, khoa: c.khoa, ten: c.ten ? [c.ten] : [], open: !!c.open }); });
+    (H.cdha || []).forEach(c => { if (c.s == null || c.e == null || c.e <= c.s) return; const k = (c.khoa != null ? 'tt|' : c.td ? 'td|' : '') + c.bn + '|' + c.s + '|' + c.e, o = m.get(k); if (o) { if (c.ten && o.ten.indexOf(c.ten) < 0) o.ten.push(c.ten); if (c.open) o.open = true; } else m.set(k, { key: k, bn: c.bn, s: c.s, e: c.e, khoa: c.khoa, td: !!c.td, ten: c.ten ? [c.ten] : [], open: !!c.open }); });
     return Array.from(m.values()).sort((a, b) => a.s - b.s);
   };
   const cdOn = c => (D.cdOff || []).indexOf(c.key) < 0;
-  const cdNote = c => (c.khoa != null ? 'Người bệnh làm thủ thuật ở ' + (c.khoa || 'khoa khác') : 'Người bệnh đi chẩn đoán hình ảnh') + (c.ten.length ? ': ' + c.ten.join(', ') : '');
+  const cdNote = c => (c.khoa != null ? 'Người bệnh làm thủ thuật ở ' + (c.khoa || 'khoa khác') : c.td ? 'Người bệnh truyền dịch' : 'Người bệnh đi chẩn đoán hình ảnh') + (c.ten.length ? ': ' + c.ten.join(', ') : '');
   const cdWait = c => 'Chờ CĐHA: ' + (c.ten.length ? c.ten.join(', ') + ' ' : '') + 'làm lúc ' + hm(c.s) + ' chưa trả kết quả';
   const blocksEng = () => D.blocks.map(b => ({ kind: b.kind === 'perf' ? 'perf' : 'bn', who: b.who, s: b.s, e: b.kind === 'rv' ? 1440 : b.e, note: b.note }))
     .concat(wkToday().filter(wkOn).reduce((a, g) => a.concat(g.who.map(id => ({ kind: 'perf', who: id, s: g.s, e: g.e, note: 'Giờ chặn cố định theo tuần' }))), []))
@@ -928,7 +929,7 @@ function XepGioCore(H, $) {
       if (res.ok) took.push(Date.now() - t0);
       if (res.warned) App.warn += res.warned === true ? 1 : res.warned;
       if (res.ok) {
-        App.filled.add(r.id); App.move.delete(r.id); r.status = 'fixed'; r.wait = false; ok++; streak = [];
+        App.filled.add(r.id); App.move.delete(r.id); t.sao = false; r.status = 'fixed'; r.wait = false; ok++; streak = [];
         if (H.onFilled) H.onFilled(Array.from(App.filled)); savePlan();
         if (had) log(`${t.tenBN} · ${t.ten}: ghi đè ${had} → ${hm(r.s)}–${hm(r.e)} ${staffName(r.perf)}${r.may ? ' ' + r.may : ''}`);
       } else if (res.skip) { skip++; log(`${hm(r.s)} ${t.tenBN} · ${t.ten}: bỏ qua, ${res.err}`); }
@@ -966,7 +967,7 @@ function XepGioCore(H, $) {
   // Các phiếu sẽ bị gỡ: đang xanh, không phải sắc thuốc (HIS tự cập nhật), không phải ca app vừa điền. Mỗi phiếu chỉ tính một lần.
   // all = true: gỡ cả phiếu app đã điền, để chạy lại cả ngày. Phiếu của người bệnh đã ra viện luôn được để nguyên.
   const goKeyOf = t => H.goKey ? H.goKey(t) : t.id;
-  function goList(all, out) { const seen = new Set(); return H.tickets.filter(t => { if (t.tt !== 3 || t.auto || (!all && App.filled.has(t.id)) || (groupOf(t.ten) || {}).skip || !!out !== goneBn(t.bn)) return false; const k = goKeyOf(t); if (seen.has(k)) return false; seen.add(k); return true; }); }
+  function goList(all, out) { const seen = new Set(); return H.tickets.filter(t => { if ((t.tt !== 3 && !t.sao) || t.auto || (!all && App.filled.has(t.id)) || (groupOf(t.ten) || {}).skip || !!out !== goneBn(t.bn)) return false; const k = goKeyOf(t); if (seen.has(k)) return false; seen.add(k); return true; }); }
   async function runGoAll(limit, all) {
     if (App.running || !H.canGo) return;
     const list = goList(all).slice(0, limit || 1e9);
@@ -1019,11 +1020,21 @@ function XepGioCore(H, $) {
   function planInfo(t) {
     const p = App.plan.get(t.id);
     if (App.skip.has(t.id)) return ['info', 'Bỏ qua lượt này'];
-    if (p && p.status === 'planned') return p.wait ? ['info', 'Chờ qua giờ kết thúc'] : ['vang', t.tt === 3 ? 'Xếp lại, sẽ ghi đè giờ cũ' : 'Dự kiến, chưa điền'];
+    if (p && p.status === 'planned') return p.wait ? ['info', 'Chờ qua giờ kết thúc'] : ['vang', t.tt === 3 ? 'Xếp lại, sẽ ghi đè giờ cũ' : t.sao ? 'Dự kiến, ghi đè phiếu sao' : 'Dự kiến, chưa điền'];
     if (p && p.status === 'stuck') return ['do', p.note];
     if (t.tt === 3) return ['xanh', App.filled.has(t.id) ? 'Đã điền' : 'Đã có trên HIS'];
-    return ['vang', t.vet ? 'Chưa xếp, còn giờ cũ' : 'Chưa xếp'];
+    return ['vang', t.sao ? 'Phiếu sao chưa gỡ, chưa xếp' : t.vet ? 'Chưa xếp, còn giờ cũ' : 'Chưa xếp'];   // t.sao: phiếu đang xanh trên HIS do sao phiếu, app coi là chưa làm
   }
+  // Tên gọn của một dịch vụ chưa có quy tắc thời gian hoặc do khoa khác làm, để thống kê: "Điều trị bằng máy kéo giãn cột sống" -> "Kéo giãn".
+  // Dịch vụ quen thì lấy theo bảng SHORT; còn lại bỏ phần đầu "Điều trị bằng (máy)", cắt ở chữ nối (thuốc, có, bằng, điều trị, dấu ngoặc) và giữ tối đa ba chữ.
+  const SHORT = [['khi dung', 'Khí dung'], ['oxy cao ap', 'Oxy cao áp'], ['keo gian', 'Kéo giãn'], ['tap van dong', 'Tập vận động'], ['song xung kich', 'Sóng xung kích'], ['laser', 'Laser'], ['parafin', 'Parafin'], ['tho oxy', 'Thở oxy']];
+  const shortName = ten => {
+    const f = fold(ten), k = SHORT.find(x => f.indexOf(x[0]) >= 0); if (k) return k[1];
+    const a = String(ten || '').normalize('NFC').trim().replace(/^điều trị\s+(bằng\s+)?(máy\s+)?/i, '').split(/\s*[\[(,]|\s+(?:điều trị|bằng|có|thuốc)\s+/i)[0].trim().split(/\s+/).slice(0, 3).join(' ');
+    return a ? a.charAt(0).toUpperCase() + a.slice(1) : 'Chưa có tên';
+  };
+  // Mã loại thủ thuật dùng cho ô lọc và dòng thống kê của Bảng giờ: thủ thuật có quy tắc thì là mã của nó, không thì theo tên gọn (các dịch vụ cùng tên gọn gộp làm một loại)
+  const grpKey = (g, ten) => g ? g.k : 'n:' + fold(shortName(ten));
   // Bảng giờ: một bảng cho mọi ca của ngày. Xem theo giờ, theo người bệnh (có Chạy riêng), theo người làm (có tổng), hoặc thanh thời gian.
   const VIEWS = ['gio', 'bn', 'perf', 'tl'];
   function setView(v) { App.view = VIEWS.indexOf(v) >= 0 ? v : 'gio'; try { localStorage.setItem('xg-view', App.view); } catch (e) {} renderBang(); renderTL(); }
@@ -1039,19 +1050,21 @@ function XepGioCore(H, $) {
     const ext = (H.ext || []).map(e => { const v = e.done && e.s != null ? { s: e.s, e: e.e, perf: e.perf || '', may: e.may || '' } : null;
       return { ext: true, khoa: e.khoa || 'khoa khác', t: { id: 'x' + e.id, bn: e.bn, tenBN: e.tenBN, maBA: e.maBA, ten: e.ten, cd: e.cd }, g: groupOf(e.ten), v, st: ['info', v ? 'Khoa khác đã cập nhật' : 'Chờ khoa khác cập nhật'], kind: 'ext', who: v ? v.perf : '', busy: 0 }; });
     const n = k => all.filter(x => x.kind === k).length, extNote = ext.length ? ' · ' + ext.length + ' của khoa khác' : '';
-    // Lọc theo loại thủ thuật (ô chọn #planGrp) và dòng thống kê số ca từng loại (#grpStat). '?' là ca chưa có quy tắc thời gian.
-    // Số ca trong dòng thống kê tính trên các ca của khoa khớp những bộ lọc khác (tìm, trạng thái, người làm), không tính ca của khoa khác.
-    const gkOf = x => x.g ? x.g.k : '?';
-    let fg = $('#planGrp').value; if (fg && fg !== '?' && !S.groups.some(g => g.k === fg)) fg = '';
+    // Lọc theo loại thủ thuật (ô chọn #planGrp) và dòng thống kê số ca từng loại (#grpStat).
+    // Thủ thuật chưa có quy tắc thời gian (ví dụ khí dung) và thủ thuật do khoa khác làm (ví dụ oxy cao áp, kéo giãn) được ghi bằng tên gọn của dịch vụ (xem shortName), mỗi tên gọn một loại.
+    // Số ca trong dòng thống kê tính trên mọi ca khớp những bộ lọc khác (tìm, trạng thái, người làm), kể cả ca của khoa khác.
+    const gkOf = x => grpKey(x.g, x.t.ten), rowsAll = all.concat(ext);
+    let fg = $('#planGrp').value; if (fg && !S.groups.some(g => g.k === fg) && !rowsAll.some(x => gkOf(x) === fg)) fg = '';
     const pass = (x, anyGrp) => (!fp || (!x.ext && x.v && x.v.perf === fp)) && (!fs || (fs === 'bad' ? x.st[0] === 'do' : x.kind === fs)) && (anyGrp || !fg || gkOf(x) === fg) &&
       (!find || fold([x.t.tenBN, x.t.maBA, x.t.ten, x.who, x.khoa || '', x.v ? x.v.may || '' : ''].join(' ')).indexOf(find) >= 0);
-    const list = all.concat(ext).filter(x => pass(x));
+    const list = rowsAll.filter(x => pass(x));
     const filtered = !!(find || fp || fs || fg);
-    const base = all.filter(x => pass(x, true)), cnt = new Map(), dayKs = new Set(all.map(gkOf));
+    const base = rowsAll.filter(x => pass(x, true)), cnt = new Map(), dayKs = new Set(rowsAll.map(gkOf));
     base.forEach(x => cnt.set(gkOf(x), (cnt.get(gkOf(x)) || 0) + 1));
-    const grps = S.groups.filter(g => !g.skip && (dayKs.has(g.k) || g.k === fg)).map(g => [g.k, g.label]).concat(dayKs.has('?') || fg === '?' ? [['?', 'Chưa có quy tắc']] : []);
+    const byName = new Map(); rowsAll.forEach(x => { if (!x.g && !byName.has(gkOf(x))) byName.set(gkOf(x), shortName(x.t.ten)); });   // loại ghi theo tên gọn của dịch vụ
+    const grps = S.groups.filter(g => !g.skip && (dayKs.has(g.k) || g.k === fg)).map(g => [g.k, g.label]).concat(Array.from(byName).sort((a, b) => a[1].localeCompare(b[1], 'vi')));
     $('#planGrp').innerHTML = '<option value="">Mọi thủ thuật</option>' + grps.map(g => `<option value="${esc(g[0])}">${esc(g[1])}</option>`).join(''); $('#planGrp').value = fg;
-    $('#grpStat').hidden = !all.length;
+    $('#grpStat').hidden = !rowsAll.length;
     $('#grpStat').innerHTML = [['', 'Tất cả', base.length]].concat(grps.map(g => [g[0], g[1], cnt.get(g[0]) || 0]).filter(g => g[2] || g[0] === fg))
       .map(g => `<button type="button" data-grp="${esc(g[0])}" aria-pressed="${g[0] === fg}">${esc(g[1])}: ${g[2]} ca</button>`).join('');
     $('#dsInfo').textContent = !H.tickets.length ? 'Chưa có danh sách. Tải danh sách của ngày cần chạy trước.'
@@ -1113,7 +1126,7 @@ function XepGioCore(H, $) {
     const kindName = b => b.auto ? 'Bác sĩ khám người bệnh mới' : b.kind === 'perf' ? 'Chặn người làm' : b.kind === 'rv' ? 'Ra viện, xử trí' : 'Chặn người bệnh';
     const wk = wkToday(), cd = cdList();
     $('#blocks').innerHTML = '<thead><tr><th>Loại</th><th>Ai</th><th>Từ</th><th>Đến</th><th></th></tr></thead><tbody>' +
-      cd.map(c => { const on = cdOn(c); return `<tr${on ? '' : ' class="off"'}><td>${c.khoa != null ? 'Thủ thuật ở khoa khác' : 'Người bệnh đi CĐHA'} <span class="tag">tự động</span></td><td class="wrapcell">${esc((H.pats.get(c.bn) || {}).ten || c.bn)}${c.ten.length || c.khoa ? '<span class="sub">' + esc([c.khoa].concat(c.ten).filter(Boolean).join(' · ')) + '</span>' : ''}${on ? '' : ' · đã bỏ chặn'}</td><td>${hm(c.s)}</td><td>${c.open ? 'chờ kết quả' : c.e >= 1440 ? 'hết ngày' : hm(c.e)}</td><td><button type="button" class="small" data-cdoff="${esc(c.key)}">${on ? 'Bỏ chặn' : 'Dùng lại'}</button></td></tr>`; }).join('') +
+      cd.map(c => { const on = cdOn(c); return `<tr${on ? '' : ' class="off"'}><td>${c.khoa != null ? 'Thủ thuật ở khoa khác' : c.td ? 'Người bệnh truyền dịch' : 'Người bệnh đi CĐHA'} <span class="tag">tự động</span></td><td class="wrapcell">${esc((H.pats.get(c.bn) || {}).ten || c.bn)}${c.ten.length || c.khoa ? '<span class="sub">' + esc([c.khoa].concat(c.ten).filter(Boolean).join(' · ')) + '</span>' : ''}${on ? '' : ' · đã bỏ chặn'}</td><td>${hm(c.s)}</td><td>${c.open ? 'chờ kết quả' : c.e >= 1440 ? 'hết ngày' : hm(c.e)}</td><td><button type="button" class="small" data-cdoff="${esc(c.key)}">${on ? 'Bỏ chặn' : 'Dùng lại'}</button></td></tr>`; }).join('') +
       wk.map(g => { const on = wkOn(g), names = g.who.map(staffName).join(', '); return `<tr${on ? '' : ' class="off"'}><td>Chặn người làm <span class="tag">hằng tuần</span></td><td class="wrapcell">${esc(g.who.length > 2 ? g.who.length + ' người: ' + names : names)}${on ? '' : ' · hôm nay không áp dụng'}</td><td>${hm(g.s)}</td><td>${hm(g.e)}</td><td><button type="button" class="small" data-wkoff="${g.key}">${on ? 'Bỏ hôm nay' : 'Dùng lại'}</button></td></tr>`; }).join('') +
       (D.blocks.length ? D.blocks.slice().sort((a, b) => a.s - b.s).map(b => `<tr><td>${kindName(b)}${b.auto ? ' <span class="tag">tự động</span>' : ''}</td>` +
         `<td>${esc(b.kind === 'perf' ? staffName(b.who) : (H.pats.get(b.who) || {}).ten || b.who)}</td><td>${hm(b.s)}</td><td>${b.kind === 'rv' ? 'hết ngày' : hm(b.e)}</td><td><button type="button" class="small" data-delbk="${b.id}">Xóa</button></td></tr>`).join('')
@@ -1128,7 +1141,7 @@ function XepGioCore(H, $) {
   }
   function renderTiles() {
     const work = workTickets(), p = Array.from(App.plan.values());
-    const sao = work.filter(t => t.tt === 3 && !App.filled.has(t.id)).length;
+    const sao = work.filter(t => (t.tt === 3 || t.sao) && !App.filled.has(t.id)).length;   // t.sao: phiếu xanh do sao phiếu chưa gỡ, app đang coi là phiếu vàng
     const chua = work.filter(t => t.tt === 2 && !App.skip.has(t.id) && !(App.plan.get(t.id) && App.plan.get(t.id).status === 'planned')).length;
     const planned = p.filter(r => r.status === 'planned').length, stuck = p.filter(r => r.status === 'stuck').length;
     const errs = App.conflicts ? App.conflicts.length : null;
@@ -1181,7 +1194,7 @@ function XepGioCore(H, $) {
     let ticks = ''; for (let m = Math.ceil(t0 / 30) * 30; m <= t1; m += 30) ticks += `<span style="left:${px(m)}px">${hm(m)}</span>`;
     let html = `<div class="lname muted">${mode === 'perf' ? 'Người làm' : mode === 'bn' ? 'Người bệnh' : 'Máy'}</div><div class="track axis" style="width:${W}px">${ticks}</div>`;
     lanes.forEach(l => {
-      const fg = $('#planGrp').value, mine = rows.filter(r => (mode === 'perf' ? r.perf : mode === 'bn' ? r.bn : r.may) === l.id && (!fg || r.gk === fg));   // đang lọc một loại thủ thuật thì chỉ vẽ ca loại đó
+      const fg = $('#planGrp').value, mine = rows.filter(r => (mode === 'perf' ? r.perf : mode === 'bn' ? r.bn : r.may) === l.id && (!fg || grpKey(r.g, r.t.ten) === fg));   // đang lọc một loại thủ thuật thì chỉ vẽ ca loại đó
       let inner = off.map(o => `<div class="off" style="left:${px(o[0])}px;width:${px(o[1]) - px(o[0])}px"></div>`).join('');
       if (mode === 'perf') { const on = D.on[l.id] || [true, true]; sh.forEach((s, i) => { if (!on[i]) inner += `<div class="off" style="left:${px(s[0])}px;width:${px(s[1]) - px(s[0])}px"></div>`; }); }
       blocksEng().filter(b => (mode === 'perf' && b.kind === 'perf' || mode === 'bn' && b.kind === 'bn') && b.who === l.id).forEach(b => { inner += `<div class="blk" style="left:${px(b.s)}px;width:${Math.max(3, px(b.e) - px(b.s))}px" data-tip="Giờ chặn ${hm(b.s)}–${b.wait ? 'chờ kết quả' : b.e >= 1440 ? 'hết ngày' : hm(b.e)} · ${esc(b.note)}"></div>`; });
@@ -1811,7 +1824,8 @@ function start(again) {
   HIS.now = X.toMin($('#nowInput').value) || 725;
   genData(); core.boot(false);
   H.cdha = [{ bn: 'bn3', s: 480, e: 492, ten: 'Chụp X-quang cột sống thắt lưng' }, { bn: 'bn3', s: 480, e: 492, ten: 'Chụp X-quang khớp gối' }, { bn: 'bn8', s: 545, e: 550, ten: 'Siêu âm ổ bụng' }, { bn: 'bn14', s: 850, e: 858, ten: 'Đo mật độ xương' },
-    { bn: 'bn5', s: 837, e: 852, ten: 'Điều trị bằng máy kéo giãn cột sống', khoa: 'Khoa Vật lý trị liệu - Phục hồi chức năng' }];   // ví dụ: giờ đi chẩn đoán hình ảnh, và một thủ thuật khoa khác đã hoàn thành
+    { bn: 'bn5', s: 837, e: 852, ten: 'Điều trị bằng máy kéo giãn cột sống', khoa: 'Khoa Vật lý trị liệu - Phục hồi chức năng' },
+    { bn: 'bn9', s: 462, e: 605, ten: 'Natri clorid 0,9% 500ml', td: true }];   // ví dụ: giờ đi chẩn đoán hình ảnh, một thủ thuật khoa khác đã hoàn thành, và một phiếu truyền dịch
   // ví dụ: danh sách đủ các thủ thuật khoa khác của người bệnh trong ngày, một ca đã cập nhật và một ca chưa
   const p5 = HIS.pats.get('bn5') || {};
   H.ext = [{ id: 'k1', bn: 'bn5', tenBN: p5.ten, maBA: p5.maBA, ten: 'Điều trị bằng máy kéo giãn cột sống', cd: 454, s: 837, e: 852, perf: 'Kỹ thuật viên khoa PHCN', may: 'KG.1.0245', khoa: 'Khoa Vật lý trị liệu - Phục hồi chức năng', done: true },
