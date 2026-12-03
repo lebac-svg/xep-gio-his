@@ -244,7 +244,7 @@ summary { cursor: pointer; color: var(--accent); font-weight: 500; }
       <div class="steps">
         <div class="step"><div class="step-h"><span class="n">1</span><h3>Gỡ xanh</h3></div><p class="muted" id="goInfo"></p><div class="row"><button id="btnGoAll" type="button">Gỡ xanh</button></div></div>
         <div class="step"><div class="step-h"><span class="n">2</span><h3>Xếp giờ</h3></div>
-          <div class="row"><button id="btnPlan" type="button" class="primary">Xếp giờ</button></div>
+          <div class="row"><button id="btnPlan" type="button" class="primary">Xếp giờ</button><button id="btnPlanAll" type="button" class="small" hidden title="Bỏ giờ của mọi ca chưa điền rồi xếp lại từ đầu. Ca đã xanh vẫn giữ nguyên.">Xếp lại từ đầu</button></div>
           <details><summary>Cách app xếp giờ</summary><ul class="how">
             <li>App tính giờ, người làm và máy cho cả khoa rồi tự soát trùng. Bước này chưa ghi gì vào HIS.</li>
             <li>Ca đã xanh trên HIS được giữ nguyên giờ, trừ khi nó có lỗi hoặc phải dời để lấy chỗ cho ca đang kẹt. Ca xanh của người bệnh mà HIS đã ghi ra viện luôn giữ nguyên.</li>
@@ -327,7 +327,7 @@ summary { cursor: pointer; color: var(--accent); font-weight: 500; }
               <div class="scroll tall"><table id="ccWeek" class="sticky1"></table></div></div></details>
           </div>
           <div class="sec" data-pop="bk">
-            <p class="muted">Dòng "tự động" là bác sĩ khám người bệnh mới vào trong ngày. Dòng "hằng tuần" lấy từ bảng chặn giờ cố định. Dòng "Người bệnh đi CĐHA" lấy từ HIS: chặn từ giờ thực hiện đến giờ trả kết quả của phiếu chẩn đoán hình ảnh; phiếu chưa thực hiện thì chưa có giờ. Dòng "Thủ thuật ở khoa khác" cũng lấy từ HIS: thủ thuật của cùng người bệnh mà khoa, phòng khác đã ghi hoàn thành, chặn đúng giờ đã ghi ở đó; ca họ chưa hoàn thành thì chưa có giờ. Dòng "Người bệnh truyền dịch" lấy từ phiếu truyền dịch trên HIS: chặn từ giờ bắt đầu đến giờ kết thúc ghi trên phiếu; phiếu chưa có giờ kết thúc thì chưa chặn. Thêm chặn tay khi người bệnh ra viện, hoặc người làm bận việc khác.</p>
+            <p class="muted">Dòng "tự động" là bác sĩ khám người bệnh mới vào trong ngày. Dòng "hằng tuần" lấy từ bảng chặn giờ cố định. Dòng "Người bệnh đi CĐHA" lấy từ HIS: chặn từ giờ thực hiện đến giờ trả kết quả của phiếu chẩn đoán hình ảnh; phiếu chưa thực hiện thì chưa có giờ. Dòng "Thủ thuật ở khoa khác" cũng lấy từ HIS: thủ thuật của cùng người bệnh mà khoa, phòng khác đã ghi hoàn thành, chặn đúng giờ đã ghi ở đó, và ca của khoa phải cách thủ thuật đó đủ thời gian nghỉ của người bệnh như giữa hai thủ thuật; ca họ chưa hoàn thành thì chưa có giờ. Dòng "Người bệnh truyền dịch" lấy từ phiếu truyền dịch trên HIS: chặn từ giờ bắt đầu đến giờ kết thúc ghi trên phiếu; phiếu chưa có giờ kết thúc thì chưa chặn. Thêm chặn tay khi người bệnh ra viện, hoặc người làm bận việc khác.</p>
             <div class="row"><button type="button" class="small" data-open="wk">Sửa bảng chặn giờ cố định theo tuần</button></div>
             <div class="scroll tall"><table id="blocks"></table></div>
             <div class="row">
@@ -446,7 +446,8 @@ const X = (function () {
       add: (k, s, e, isBlock, wait) => { get(k).push([s, e, isBlock ? 1 : 0, wait ? 1 : 0]); },
       wait: new Map()   // người bệnh -> ghi chú của khoảng chặn đang chờ (ví dụ chờ kết quả chẩn đoán hình ảnh)
     };
-    (blocks || []).forEach(b => { bk.add((b.kind === 'perf' ? 'P:' : 'B:') + b.who, b.s, b.e, true, b.wait); if (b.wait && b.kind !== 'perf') bk.wait.set(b.who, b.wait); });
+    // b.gap: khoảng chặn là một thủ thuật của người bệnh làm ở khoa khác, nên cũng phải cách ca trước và ca sau đủ thời gian nghỉ như giữa hai thủ thuật
+    (blocks || []).forEach(b => { bk.add((b.kind === 'perf' ? 'P:' : 'B:') + b.who, b.s, b.e, !b.gap, b.wait); if (b.wait && b.kind !== 'perf') bk.wait.set(b.who, b.wait); });
     return bk;
   }
 
@@ -483,10 +484,17 @@ const X = (function () {
     const can = r => on.some(st => earliest(t, st, cfg, bk, r));
     const w = bk.wait.get(t.bn);
     if (w && can({ wait: true })) return w;   // bỏ riêng khoảng chặn đang chờ thì xếp được: ca kẹt vì khoảng chặn đó
-    if (can({ bn: true })) return 'Người bệnh không còn khoảng trống phù hợp';
-    if (can({ may: true })) return 'Máy đã kín lịch';
-    if (can({ perf: true })) return 'Người làm có chứng chỉ đã kín lịch';
-    return 'Người bệnh, người làm và máy đều kín lịch';
+    // Thử bỏ lần lượt lịch bận của từng bên (người bệnh, người làm, máy nếu thủ thuật dùng máy) để biết bên nào làm ca kẹt:
+    // chỉ bỏ một bên là xếp được thì bên đó hết giờ; bỏ bên nào cũng xếp được thì từng bên vẫn còn giờ trống nhưng không trùng nhau;
+    // phải bỏ hai bên mới xếp được thì cả hai bên đó cùng hết giờ.
+    const sides = [['bn', 'người bệnh'], ['perf', t.pinPerf ? 'người làm đã chọn' : 'người làm có chứng chỉ']].concat(t.machines ? [['may', 'máy']] : []);
+    const cap = s => s.charAt(0).toUpperCase() + s.slice(1), names = a => a.length > 2 ? a.slice(0, -1).join(', ') + ' và ' + a[a.length - 1] : a.join(' và ');
+    const one = sides.filter(k => can({ [k[0]]: true })).map(k => k[1]);
+    if (one.length === 1) return cap(one[0]) + ' hết giờ trống';
+    if (one.length > 1) return 'Giờ trống của ' + names(one) + ' không trùng nhau';
+    for (let i = 0; i < sides.length; i++) for (let j = i + 1; j < sides.length; j++)
+      if (sides.length > 2 && can({ [sides[i][0]]: true, [sides[j][0]]: true })) return 'Cả ' + sides[i][1] + ' và ' + sides[j][1] + ' đều hết giờ trống';
+    return sides.length > 2 ? cap(names(sides.map(k => k[1]))) + ' đều hết giờ trống' : 'Cả ' + names(sides.map(k => k[1])) + ' đều hết giờ trống';
   }
 
   function pass(tasks, staff, cfg, blocks) {
@@ -592,7 +600,10 @@ const X = (function () {
       if (r.need && r.e - r.s < r.need) add('dur', 'err', [r.id], 'làm ' + (r.e - r.s) + ' phút, quy định ' + r.need + ' phút');
       (blocks || []).forEach(b => {
         if (b.kind === 'perf' && b.who === r.perf && r.s < b.e && b.s < Math.min(r.e, r.s + r.busy)) add('pblock', 'err', [r.id], b.note);
-        if (b.kind === 'bn' && b.who === r.bn && r.s < b.e && b.s < r.e) add('bblock', 'err', [r.id], b.note);
+        if (b.kind === 'bn' && b.who === r.bn) {
+          if (r.s < b.e && b.s < r.e) add('bblock', 'err', [r.id], b.note);
+          else if (b.gap && r.s < b.e + cfg.gapBn && b.s < r.e + cfg.gapBn) add('bblock', 'warn', [r.id], b.note);   // sát thủ thuật ở khoa khác, chưa đủ thời gian nghỉ
+        }
       });
     });
     return out;
@@ -679,7 +690,18 @@ function XepGioCore(H, $) {
     if (logBad(msg)) d.className = 'bad';
     t.className = 't'; t.textContent = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0');
     d.appendChild(t); d.appendChild(document.createTextNode(msg)); const el = $('#log'); el.appendChild(d); while (el.childNodes.length > 500) el.removeChild(el.firstChild); el.scrollTop = el.scrollHeight; }
-  function changed() { if (App.running) return; if (App.replan) { App.replan = false; buildPlan(null); } App.conflicts = null; renderAll(); }
+  function changed() { if (App.running) return; if (App.replan) { App.replan = false; buildPlan(null); } else placeNew(); App.conflicts = null; renderAll(); }
+  // Ngày đã có bảng giờ (còn ca chờ điền, hoặc app đã điền trên máy này) mà HIS có thêm phiếu vàng chưa nằm trong bảng: tự xếp thêm riêng các ca đó.
+  // Mọi ca khác giữ nguyên. Ca đang bỏ qua, ca kẹt từ trước và ngày chưa xếp lần nào thì không đụng tới. Trả về số ca mới thấy.
+  function placeNew() {
+    if (App.running || App.dirty || !(planCount('planned') || App.filled.size)) return 0;
+    const fresh = workTickets().filter(t => t.tt !== 3 && !App.skip.has(t.id) && !App.plan.has(t.id));
+    if (!fresh.length) return 0;
+    keepPlan = true; try { buildPlan(null); } finally { keepPlan = false; }
+    const ok = fresh.filter(t => (App.plan.get(t.id) || {}).status === 'planned').length;
+    log(`Có ${fresh.length} thủ thuật mới trên HIS: xếp thêm ${ok} ca, các ca khác giữ nguyên.${fresh.length - ok ? ` ${fresh.length - ok} ca kẹt.` : ''}`);
+    return fresh.length;
+  }
   function dirty() { if (App.plan.size) App.dirty = true; App.conflicts = null; persist(); renderAll(); }
 
   // Bảng giờ được lưu theo ngày, để đóng cửa sổ rồi mở lại vẫn điền tiếp được đúng bảng cũ
@@ -744,13 +766,16 @@ function XepGioCore(H, $) {
   const cdWait = c => 'Chờ CĐHA: ' + (c.ten.length ? c.ten.join(', ') + ' ' : '') + 'làm lúc ' + hm(c.s) + ' chưa trả kết quả';
   const blocksEng = () => D.blocks.map(b => ({ kind: b.kind === 'perf' ? 'perf' : 'bn', who: b.who, s: b.s, e: b.kind === 'rv' ? 1440 : b.e, note: b.note }))
     .concat(wkToday().filter(wkOn).reduce((a, g) => a.concat(g.who.map(id => ({ kind: 'perf', who: id, s: g.s, e: g.e, note: 'Giờ chặn cố định theo tuần' }))), []))
-    .concat(cdList().filter(cdOn).map(c => ({ kind: 'bn', who: c.bn, s: c.s, e: c.e, note: cdNote(c), wait: c.open ? cdWait(c) : '' })));
+    .concat(cdList().filter(cdOn).map(c => ({ kind: 'bn', who: c.bn, s: c.s, e: c.e, note: cdNote(c), wait: c.open ? cdWait(c) : '', gap: c.khoa != null })));   // gap: thủ thuật ở khoa khác cũng cách các ca của khoa đủ thời gian nghỉ của người bệnh
   function autoBlocks() {   // người bệnh vào viện trong ngày: chặn bác sĩ chỉ định của người đó
     D.blocks = D.blocks.filter(b => !b.auto);
     H.pats.forEach(p => { if (p.vao != null && p.bsId) D.blocks.push({ id: ++D.bkSeq, kind: 'perf', who: p.bsId, s: p.vao, e: p.vao + S.newBlock, note: 'Khám ' + p.ten + ' mới vào lúc ' + hm(p.vao), auto: true }); });
   }
 
   // scope: null = cả khoa, hoặc Set mã người bệnh để chạy riêng (ca của người khác được giữ nguyên)
+  // keepPlan = true: xếp thêm. Ca đã có giờ dự kiến (chưa điền) được giữ nguyên giờ, người làm, máy; chỉ ca chưa có giờ mới được xếp vào chỗ trống.
+  // Dùng khi HIS có thêm phiếu sau khi đã xếp giờ, để vài thủ thuật mới không làm đổi giờ hàng loạt ca đang chờ điền.
+  let keepPlan = false;
   function buildPlan(scope) {
     const tasks = [];
     // Ca xanh đang được xếp lại mà trên HIS chỉ có lỗi về mã máy (thiếu mã, hoặc mã không có trong danh sách): không dời giờ, chỉ đổi máy.
@@ -769,7 +794,8 @@ function XepGioCore(H, $) {
       else if (t.tt === 3 && t.s != null && (!scope || scope.has(t.bn))) { const si = S.shifts.findIndex(sh => t.s >= sh[0] && t.s < sh[1]); if (si >= 0) b.hold = si;   // ca xanh có lỗi: xếp lại trong đúng buổi đã làm nếu còn chỗ
         if (!App.move.has(t.id)) b.keepAt = { s: t.s, e: t.e, may: t.may, perf: t.perf };
         else if (onlyMay(t.id)) { b.keepAt = { s: t.s, e: t.e, may: t.may, perf: t.perf }; b.swapMay = true; } }   // ca xanh chỉ sai hoặc thiếu mã máy: giữ giờ và người làm, chỉ đổi máy
-      if (b.fixed) {} else if (scope && !scope.has(t.bn)) { if (old && old.status === 'planned') { b.fixed = { s: old.s, e: old.e, may: old.may, perf: old.perf }; b.keep = 'plan'; } else return; }
+      if (b.fixed) {} else if (keepPlan && old && old.status === 'planned') { b.fixed = { s: old.s, e: old.e, may: old.may, perf: old.perf }; b.keep = 'plan'; }
+      else if (scope && !scope.has(t.bn)) { if (old && old.status === 'planned') { b.fixed = { s: old.s, e: old.e, may: old.may, perf: old.perf }; b.keep = 'plan'; } else return; }
       tasks.push(b);
     });
     const res = X.plan(tasks, staffEng(), cfg(), blocksEng());
@@ -799,7 +825,7 @@ function XepGioCore(H, $) {
   const TYPES = {
     perf: ['Trùng người làm', 'Người làm nghỉ chưa đủ giữa hai ca'], bn: ['Trùng người bệnh', 'Người bệnh nghỉ chưa đủ giữa hai ca'], may: ['Trùng máy', 'Máy nghỉ chưa đủ giữa hai ca'],
     order: ['Làm trước giờ chỉ định', 'Chưa đủ thời gian sau giờ chỉ định'], shift: ['Ngoài giờ làm việc'], cert: ['Người làm không có chứng chỉ còn hạn'], absent: ['Người làm không đi làm buổi đó'],
-    nomay: ['Thiếu mã máy'], oldmay: ['Mã máy không có trong danh sách'], dur: ['Thời gian làm ngắn hơn quy định'], pblock: ['Đụng giờ chặn của người làm'], bblock: ['Đụng giờ chặn của người bệnh']
+    nomay: ['Thiếu mã máy'], oldmay: ['Mã máy không có trong danh sách'], dur: ['Thời gian làm ngắn hơn quy định'], pblock: ['Đụng giờ chặn của người làm'], bblock: ['Đụng giờ chặn của người bệnh', 'Sát thủ thuật ở khoa khác, người bệnh nghỉ chưa đủ']
   };
   const HINTS = {
     perf: 'Bấm Tự sắp xếp lại để app dời một trong hai ca.', bn: 'Bấm Tự sắp xếp lại để app dời một trong hai ca.', may: 'Bấm Tự sắp xếp lại để app dời ca hoặc đổi máy.',
@@ -844,15 +870,18 @@ function XepGioCore(H, $) {
   // Mọi ca xanh được thả ra cùng lúc nhưng ưu tiên giữ đúng giờ cũ; chỉ ca nào vướng mới bị dời, và chỉ nhận kết quả khi số ca kẹt giảm
   // mà không ca xanh nào bị mất giờ. Không thả ca của người bệnh đã ra viện, ca HIS không cho ghi lại, ca chưa có quy tắc thời gian.
   // back: các ca xanh có lỗi mà fixGreen chưa tìm được giờ mới. Trả về null nếu không cần thử, hoặc { placed, moved }.
+  // Có ca kẹt vì hết chỗ (không phải vì thiếu quy tắc, chứng chỉ hay máy). Hai cụm "kín lịch", "không còn khoảng trống" là ghi chú của các bản trước, còn nằm trong bảng giờ đã lưu.
+  const noRoom = () => Array.from(App.plan.values()).some(r => r.status === 'stuck' && /hết giờ trống|không trùng nhau|kín lịch|không còn khoảng trống|Chờ CĐHA/.test(r.note || ''));
   function makeRoom(back) {
     back = (back || []).filter(id => { const t = byId(id); return t && t.tt === 3 && !App.lock.has(id) && !goneBn(t.bn); });
     const stuckN = () => planCount('stuck'), st = id => (App.plan.get(id) || {}).status;
-    const full = Array.from(App.plan.values()).some(r => r.status === 'stuck' && /kín lịch|không còn khoảng trống|Chờ CĐHA/.test(r.note || ''));
+    const full = noRoom();
     const need0 = stuckN() + back.length;
     if (!need0 || (!full && !back.length)) return null;
     const cand = workTickets().filter(t => t.tt === 3 && t.s != null && groupOf(t.ten) && !App.move.has(t.id) && !App.lock.has(t.id) && !goneBn(t.bn) && back.indexOf(t.id) < 0).map(t => t.id);
     if (!cand.length) return null;
-    const snap = new Set(App.move), undo = () => { App.free.clear(); App.move = snap; buildPlan(null); return { placed: 0, moved: 0 }; };
+    const snap = new Set(App.move), plan0 = new Map(Array.from(App.plan, x => [x[0], Object.assign({}, x[1])]));
+    const undo = () => { App.free.clear(); App.move = snap; App.plan = plan0; App.conflicts = null; savePlan(); return { placed: 0, moved: 0 }; };   // trả bảng giờ về đúng như trước khi thử
     back.forEach(id => App.move.add(id)); cand.forEach(id => App.free.add(id));
     buildPlan(null);
     const lost = cand.filter(id => st(id) !== 'planned' && st(id) !== 'fixed'), still = back.filter(id => st(id) !== 'planned');
@@ -1153,7 +1182,7 @@ function XepGioCore(H, $) {
     const on = S.staff.map(st => D.on[st.id]), n = k => on.filter(k).length;
     $('#ccInfo').textContent = `Chấm công: ${n(o => o[0] && o[1])} người cả ngày, ${n(o => o[0] && !o[1])} sáng, ${n(o => !o[0] && o[1])} chiều, ${n(o => !o[0] && !o[1])} nghỉ. Chặn giờ: ${D.blocks.length + wkToday().filter(wkOn).length + cdList().filter(cdOn).length}.`;
     $('#btnGoAll').disabled = App.running || !glAll || !H.canGo;
-    $('#btnPlan').disabled = App.running || !H.tickets.length; $('#btnFill').disabled = App.running || !planned || !H.canFill; $('#btnStop').disabled = !App.running;
+    $('#btnPlan').disabled = App.running || !H.tickets.length; $('#btnPlan').textContent = planned && !App.dirty ? 'Xếp thêm ca mới' : 'Xếp giờ'; $('#btnPlanAll').hidden = !planned || App.dirty; $('#btnPlanAll').disabled = App.running; $('#btnFill').disabled = App.running || !planned || !H.canFill; $('#btnStop').disabled = !App.running;
     ['#btnCheck2', '#btnFix2', '#btnRunSel'].forEach(s => { $(s).disabled = App.running || !H.tickets.length; });
     selUi();
     $('#dirtyNote').hidden = !App.dirty; $('#roNote').hidden = !!H.canFill || !!H.canGo; $('#roNote').textContent = H.canGo ? 'Bản này gỡ xanh được nhưng chưa điền vào HIS: bảng giờ xếp xong mới nằm trên app.' : 'Bản này chỉ đọc số liệu từ HIS: xếp giờ và soát trùng được, chưa gỡ xanh và chưa điền vào HIS.';
@@ -1428,12 +1457,25 @@ function XepGioCore(H, $) {
   const tid = v => { const t = H.tickets.find(x => String(x.id) === String(v)); return t ? t.id : v; };
   $('#btnGoAll').addEventListener('click', () => { App.goAsk = true; renderTiles(); });   // luôn hỏi lại trước khi ghi vào HIS
   $('#goAsk').addEventListener('click', e => { const v = e.target.dataset.go; if (!v) return; if (v === 'no') { App.goAsk = false; renderTiles(); } else runGoAll(v === '1' ? 1 : 0, v === 're'); });
-  $('#btnPlan').addEventListener('click', () => {
-    buildPlan(null);
-    const fx = fixGreen(), room = makeRoom(fx.back);
-    log(`Xếp giờ cả khoa: xếp ${planCount('planned')} ca, ${planCount('stuck')} ca kẹt.${movedNote(fx.moved, fx.swap)}${keptNote(fx.kept, fx.keptGone)}${roomNote(room)}${noRoomNote(fx.back)}`);
+  const runPlan = all => {
+    // Xếp giờ chỉ xếp các ca chưa điền vào chỗ trống quanh ca đã xanh. Ca xanh chỉ bị dời khi cần lấy chỗ cho ca kẹt (makeRoom).
+    // Ca xanh đang có lỗi hay cảnh báo không tự bị xếp lại ở đây, để thêm vài thủ thuật vào ngày đã chạy không kéo theo xếp lại hàng loạt ca cũ;
+    // muốn sửa các ca đó thì bấm Tự sắp xếp lại (runFix).
+    // Đã có bảng giờ và cài đặt không đổi từ lúc xếp: chỉ xếp thêm ca chưa có giờ, giữ nguyên các ca đang chờ điền (bấm "Xếp lại từ đầu" nếu muốn xếp lại hết).
+    // Xếp thêm mà còn ca kẹt vì hết chỗ thì mới xếp lại cả các ca chưa điền, và chỉ nhận kết quả đó khi bớt được ca kẹt.
+    const had = planCount('planned'), inc = !all && had > 0 && !App.dirty; let redo = false;
+    if (inc) {
+      keepPlan = true; try { buildPlan(null); } finally { keepPlan = false; }
+      if (noRoom()) { const p0 = new Map(Array.from(App.plan, x => [x[0], Object.assign({}, x[1])])), n0 = planCount('stuck'); buildPlan(null); if (planCount('stuck') < n0) redo = true; else { App.plan = p0; savePlan(); } }
+    } else buildPlan(null);
+    keepPlan = inc && !redo; let room; try { room = makeRoom([]); } finally { keepPlan = false; }
     runCheck(true);
-  });
+    const head = !inc ? `Xếp giờ cả khoa: xếp ${planCount('planned')} ca` : redo ? `Xếp thêm: phải xếp lại ${planCount('planned')} ca chưa điền để đủ chỗ cho ca mới` : `Xếp thêm: giữ nguyên ${had} ca đã xếp, xếp thêm ${Math.max(0, planCount('planned') - had - (room ? room.moved : 0))} ca mới`;
+    const bad = new Set(); (App.conflicts || []).forEach(c => c.ids.forEach(id => { const t = byId(id); if (t && t.tt === 3 && !App.move.has(id)) bad.add(id); }));
+    log(`${head}, ${planCount('stuck')} ca kẹt.${roomNote(room)}${bad.size ? ` ${bad.size} ca xanh đang có lỗi hoặc cảnh báo được giữ nguyên; muốn sửa thì bấm Tự sắp xếp lại.` : ''}`);
+  };
+  $('#btnPlan').addEventListener('click', () => runPlan(false));
+  $('#btnPlanAll').addEventListener('click', () => runPlan(true));
   $('#btnFill').addEventListener('click', () => askFill(null));
   $('#fillAsk').addEventListener('click', e => { const v = e.target.dataset.fill; if (!v) return; const a = App.fillAsk || {}; if (v === 'no') { App.fillAsk = null; renderTiles(); } else runFill(a.scope || null, v === '1' ? 1 : 0); });
   $('#btnStop').addEventListener('click', () => { App.stop = true; });
@@ -1603,7 +1645,7 @@ function XepGioCore(H, $) {
     if (fillStat(null).due) runFill(null, 0, true);
   }
   function clock() { App.plan.forEach(r => { r.wait = false; }); renderAll(); if (H.canFill && !H.noAuto && $('#autoFill').checked && !App.dirty) runFill(); }
-  return { S, D, App, X, syncMay, boot, clock, tick, fillStat, changed, dirty, log, groupOf, mayList, staffName, staffById, ensureStaff, renderAll, showTab, cfg, staffEng, blocksEng, curRows, buildPlan, runFill, runGoAll, runCheck, runFix, runBn, autoBlocks, persist };
+  return { S, D, App, X, syncMay, placeNew, boot, clock, tick, fillStat, changed, dirty, log, groupOf, mayList, staffName, staffById, ensureStaff, renderAll, showTab, cfg, staffEng, blocksEng, curRows, buildPlan, runFill, runGoAll, runCheck, runFix, runBn, autoBlocks, persist };
 }
 /* CORE-END */
 

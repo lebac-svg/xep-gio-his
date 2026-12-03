@@ -6,7 +6,7 @@ if (window.top !== window) return;                           // chỉ gắn ở 
 if (window.__xepgio) return;                                 // đã gắn rồi thì thôi
 const cfg0 = window.__xepgioCfg || {};
 if (cfg0.host && location.hostname !== cfg0.host) return;    // chỉ chạy trên đúng địa chỉ HIS đã khai
-window.__xepgio = { version: '0.44' };
+window.__xepgio = { version: '0.46' };
 
 /*@ENGINE*/
 /*@CORE*/
@@ -480,6 +480,7 @@ async function loadDay() {
     core.log(got.cdha ? cdhaNote(got.cdha) : 'Chưa đọc được phiếu CĐHA và thủ thuật khoa khác: app chưa tự chặn các giờ đó.');
     const none = tickets.filter(t => !core.groupOf(t.ten));
     if (none.length) core.log(none.length + ' ca chưa có quy tắc thời gian: ' + Array.from(new Set(none.map(t => t.ten))).join('; ') + '.');
+    core.placeNew();   // ngày đã xếp hoặc đã chạy trước đó mà nay có thêm phiếu: xếp thêm riêng các ca mới, giữ nguyên ca khác
     core.runCheck();
     if (R.note) { core.log(R.note); R.note = ''; }
     setMsg('Ngày ' + d + ': ' + tickets.length + ' thủ thuật');

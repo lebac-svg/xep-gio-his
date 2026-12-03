@@ -15,7 +15,8 @@ const X = (function () {
       add: (k, s, e, isBlock, wait) => { get(k).push([s, e, isBlock ? 1 : 0, wait ? 1 : 0]); },
       wait: new Map()   // người bệnh -> ghi chú của khoảng chặn đang chờ (ví dụ chờ kết quả chẩn đoán hình ảnh)
     };
-    (blocks || []).forEach(b => { bk.add((b.kind === 'perf' ? 'P:' : 'B:') + b.who, b.s, b.e, true, b.wait); if (b.wait && b.kind !== 'perf') bk.wait.set(b.who, b.wait); });
+    // b.gap: khoảng chặn là một thủ thuật của người bệnh làm ở khoa khác, nên cũng phải cách ca trước và ca sau đủ thời gian nghỉ như giữa hai thủ thuật
+    (blocks || []).forEach(b => { bk.add((b.kind === 'perf' ? 'P:' : 'B:') + b.who, b.s, b.e, !b.gap, b.wait); if (b.wait && b.kind !== 'perf') bk.wait.set(b.who, b.wait); });
     return bk;
   }
 
@@ -52,10 +53,17 @@ const X = (function () {
     const can = r => on.some(st => earliest(t, st, cfg, bk, r));
     const w = bk.wait.get(t.bn);
     if (w && can({ wait: true })) return w;   // bỏ riêng khoảng chặn đang chờ thì xếp được: ca kẹt vì khoảng chặn đó
-    if (can({ bn: true })) return 'Người bệnh không còn khoảng trống phù hợp';
-    if (can({ may: true })) return 'Máy đã kín lịch';
-    if (can({ perf: true })) return 'Người làm có chứng chỉ đã kín lịch';
-    return 'Người bệnh, người làm và máy đều kín lịch';
+    // Thử bỏ lần lượt lịch bận của từng bên (người bệnh, người làm, máy nếu thủ thuật dùng máy) để biết bên nào làm ca kẹt:
+    // chỉ bỏ một bên là xếp được thì bên đó hết giờ; bỏ bên nào cũng xếp được thì từng bên vẫn còn giờ trống nhưng không trùng nhau;
+    // phải bỏ hai bên mới xếp được thì cả hai bên đó cùng hết giờ.
+    const sides = [['bn', 'người bệnh'], ['perf', t.pinPerf ? 'người làm đã chọn' : 'người làm có chứng chỉ']].concat(t.machines ? [['may', 'máy']] : []);
+    const cap = s => s.charAt(0).toUpperCase() + s.slice(1), names = a => a.length > 2 ? a.slice(0, -1).join(', ') + ' và ' + a[a.length - 1] : a.join(' và ');
+    const one = sides.filter(k => can({ [k[0]]: true })).map(k => k[1]);
+    if (one.length === 1) return cap(one[0]) + ' hết giờ trống';
+    if (one.length > 1) return 'Giờ trống của ' + names(one) + ' không trùng nhau';
+    for (let i = 0; i < sides.length; i++) for (let j = i + 1; j < sides.length; j++)
+      if (sides.length > 2 && can({ [sides[i][0]]: true, [sides[j][0]]: true })) return 'Cả ' + sides[i][1] + ' và ' + sides[j][1] + ' đều hết giờ trống';
+    return sides.length > 2 ? cap(names(sides.map(k => k[1]))) + ' đều hết giờ trống' : 'Cả ' + names(sides.map(k => k[1])) + ' đều hết giờ trống';
   }
 
   function pass(tasks, staff, cfg, blocks) {
@@ -161,7 +169,10 @@ const X = (function () {
       if (r.need && r.e - r.s < r.need) add('dur', 'err', [r.id], 'làm ' + (r.e - r.s) + ' phút, quy định ' + r.need + ' phút');
       (blocks || []).forEach(b => {
         if (b.kind === 'perf' && b.who === r.perf && r.s < b.e && b.s < Math.min(r.e, r.s + r.busy)) add('pblock', 'err', [r.id], b.note);
-        if (b.kind === 'bn' && b.who === r.bn && r.s < b.e && b.s < r.e) add('bblock', 'err', [r.id], b.note);
+        if (b.kind === 'bn' && b.who === r.bn) {
+          if (r.s < b.e && b.s < r.e) add('bblock', 'err', [r.id], b.note);
+          else if (b.gap && r.s < b.e + cfg.gapBn && b.s < r.e + cfg.gapBn) add('bblock', 'warn', [r.id], b.note);   // sát thủ thuật ở khoa khác, chưa đủ thời gian nghỉ
+        }
       });
     });
     return out;
